@@ -1,0 +1,7 @@
+# Normalize line endings: store LF in the repo and check out LF on every OS,
+# regardless of each machine's core.autocrlf setting.
+* text=auto eol=lf
+
+# Windows scripts need CRLF to run correctly.
+*.bat text eol=crlf
+*.cmd text eol=crlf
