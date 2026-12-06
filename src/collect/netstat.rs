@@ -168,6 +168,66 @@ Active Connections\r
         assert_eq!(parse_state("LISTENING"), Some(TcpState::Listen));
     }
 
+    /// Real `netstat -ano` output with addresses replaced by documentation ranges.
+    const FIXTURE: &str = include_str!("../../tests/fixtures/netstat.txt");
+
+    #[test]
+    fn parses_saved_netstat_output() {
+        let (conns, skipped) = parse(FIXTURE);
+        assert!(skipped.is_empty(), "{skipped:?}");
+
+        let tcp = conns.iter().filter(|c| c.protocol() == Protocol::Tcp);
+        let udp = conns.iter().filter(|c| c.protocol() == Protocol::Udp);
+        assert_eq!(tcp.count(), 9);
+        assert_eq!(udp.count(), 5);
+    }
+
+    #[test]
+    fn saved_output_covers_every_state_it_contains() {
+        let (conns, _) = parse(FIXTURE);
+        let states: Vec<TcpState> = conns.iter().filter_map(|c| c.state()).collect();
+        for expected in [
+            TcpState::Listen,
+            TcpState::Established,
+            TcpState::SynSent,
+            TcpState::TimeWait,
+            TcpState::CloseWait,
+        ] {
+            assert!(states.contains(&expected), "missing {expected}");
+        }
+    }
+
+    #[test]
+    fn listening_vs_established() {
+        let listening = parse_line("  TCP    0.0.0.0:135   0.0.0.0:0   LISTENING   1368")
+            .unwrap()
+            .unwrap();
+        let established =
+            parse_line("  TCP    192.0.2.10:50000   203.0.113.46:443   ESTABLISHED   12824")
+                .unwrap()
+                .unwrap();
+
+        // A listening socket has no peer yet: Windows reports the remote as 0.0.0.0:0.
+        assert_eq!(listening.state(), Some(TcpState::Listen));
+        assert_eq!(listening.remote(), Some("0.0.0.0:0".parse().unwrap()));
+
+        assert_eq!(established.state(), Some(TcpState::Established));
+        assert_eq!(
+            established.remote(),
+            Some("203.0.113.46:443".parse().unwrap())
+        );
+    }
+
+    #[test]
+    fn time_wait_sockets_belong_to_pid_0() {
+        let (conns, _) = parse(FIXTURE);
+        let time_wait = conns
+            .iter()
+            .find(|c| c.state() == Some(TcpState::TimeWait))
+            .unwrap();
+        assert_eq!(time_wait.pid(), 0);
+    }
+
     #[test]
     fn non_entry_lines_are_ignored() {
         for line in [

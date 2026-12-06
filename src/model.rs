@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 /// A running process.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Process {
+pub struct Process {
     pub(crate) pid: u32,
     pub(crate) name: String,
     /// `None` when the image path can't be read (e.g. protected system processes).
@@ -17,7 +17,7 @@ pub(crate) struct Process {
 
 /// Transport protocol of a connection.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Protocol {
+pub enum Protocol {
     Tcp,
     Udp,
 }
@@ -33,7 +33,7 @@ impl fmt::Display for Protocol {
 
 /// State of a TCP connection (RFC 793 states, as reported by Windows).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum TcpState {
+pub enum TcpState {
     Closed,
     Listen,
     SynSent,
@@ -74,7 +74,7 @@ impl fmt::Display for TcpState {
 /// The fields are private to this module, so the only way to build one is
 /// [`Connection::tcp`] or [`Connection::udp`], and those rules always hold.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Connection {
+pub struct Connection {
     protocol: Protocol,
     local: SocketAddr,
     /// Always `Some` for TCP; a listening socket's remote is `0.0.0.0:0`, as

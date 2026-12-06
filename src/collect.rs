@@ -2,12 +2,13 @@
 //!
 //! [`Collector`] is the interface the report uses. [`NetstatCollector`]
 //! implements it by running `netstat` and `tasklist`; each command's parser
-//! lives in its own submodule. Tests use `fake::FakeCollector` instead.
+//! lives in its own submodule. Tests use [`FakeCollector`] instead.
 
-#[cfg(test)]
-pub(crate) mod fake;
+mod fake;
 mod netstat;
 mod tasklist;
+
+pub use fake::FakeCollector;
 
 use std::collections::HashMap;
 use std::process::Command;
@@ -20,7 +21,7 @@ use crate::model::{Connection, Process};
 /// Each method returns what it collected plus a [`VigilError::Parse`] for
 /// every entry it had to skip; a fatal problem (e.g. a command that won't
 /// run) is an `Err`.
-pub(crate) trait Collector {
+pub trait Collector {
     /// Every TCP and UDP connection or listening socket (IPv4 and IPv6).
     fn connections(&self) -> Result<(Vec<Connection>, Vec<VigilError>)>;
 
@@ -30,7 +31,7 @@ pub(crate) trait Collector {
 
 /// Collects by running `netstat -ano` and `tasklist /fo csv /nh` and parsing
 /// their text output. The native Windows collector replaces it (#17).
-pub(crate) struct NetstatCollector;
+pub struct NetstatCollector;
 
 impl Collector for NetstatCollector {
     fn connections(&self) -> Result<(Vec<Connection>, Vec<VigilError>)> {

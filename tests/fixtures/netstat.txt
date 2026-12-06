@@ -1,0 +1,18 @@
+
+Active Connections
+
+  Proto  Local Address          Foreign Address        State           PID
+  TCP    0.0.0.0:135            0.0.0.0:0              LISTENING       1368
+  TCP    0.0.0.0:445            0.0.0.0:0              LISTENING       4
+  TCP    127.0.0.1:7768         127.0.0.1:63686        ESTABLISHED     9252
+  TCP    192.0.2.10:50000       203.0.113.46:443       ESTABLISHED     12824
+  TCP    192.0.2.10:50112       203.0.113.9:443        SYN_SENT        12824
+  TCP    192.0.2.10:58481       198.51.100.93:443      TIME_WAIT       0
+  TCP    192.0.2.10:61002       198.51.100.20:443      CLOSE_WAIT      7044
+  TCP    [::]:135               [::]:0                 LISTENING       1368
+  TCP    [2001:db8::10]:50220   [2001:db8:4002::5f]:443  ESTABLISHED     12824
+  UDP    0.0.0.0:123            *:*                                    3968
+  UDP    [::]:123               *:*                                    3968
+  UDP    [fe80::1c2b:3d4e:5f60:7182%8]:1900  *:*                                    6428
+  UDP    0.0.0.0:55336          0.0.0.95:443                           12824
+  UDP    [::]:55336             [2001:db8:4002::5f]:443                  12824

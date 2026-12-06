@@ -13,9 +13,10 @@ mod report;
 
 use std::io;
 
-use collect::NetstatCollector;
-
+pub use collect::{Collector, FakeCollector, NetstatCollector};
 pub use error::{Result, VigilError};
+pub use model::{Connection, Process, Protocol, TcpState};
+pub use report::report;
 
 /// Collects every connection and process, then prints one line per connection.
 ///
