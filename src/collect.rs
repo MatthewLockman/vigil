@@ -1,10 +1,50 @@
 //! Gathering processes and connections from the system.
+//!
+//! For now this runs `netstat` and `tasklist` and parses their text output.
+//! Each command's parser lives in its own submodule.
+
+mod netstat;
+mod tasklist;
+
+use std::collections::HashMap;
+use std::io;
+use std::process::Command;
+
+use crate::model::{Connection, Process};
+
+/// Runs `netstat -ano` and returns every TCP and UDP entry (IPv4 and IPv6).
+pub(crate) fn connections() -> io::Result<Vec<Connection>> {
+    let stdout = run_command("netstat", &["-ano"])?;
+    Ok(netstat::parse(&stdout))
+}
+
+/// Runs `tasklist /fo csv /nh` and returns the running processes keyed by PID.
+pub(crate) fn processes() -> io::Result<HashMap<u32, Process>> {
+    let stdout = run_command("tasklist", &["/fo", "csv", "/nh"])?;
+    Ok(tasklist::parse(&stdout))
+}
+
+/// Runs `program` with `args` and returns its stdout as text.
+///
+/// Fails if the program can't be started or exits with a non-zero status.
+fn run_command(program: &str, args: &[&str]) -> io::Result<String> {
+    let output = Command::new(program).args(args).output()?;
+    if !output.status.success() {
+        return Err(io::Error::other(format!(
+            "`{program}` exited with {}",
+            output.status
+        )));
+    }
+    // Windows tools print in the console code page, not UTF-8. Lossy decoding
+    // turns any non-UTF-8 bytes into U+FFFD instead of failing the whole run.
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+}
 
 /// Returns the file name at the end of a Windows or Unix path,
 /// e.g. `C:\Windows\System32\svchost.exe` -> `svchost.exe`.
 ///
 /// Borrows `path` and returns a slice of it, so nothing is allocated.
-#[allow(dead_code)] // Used by the netstat/tasklist parser (#7).
+#[allow(dead_code)] // tasklist gives no paths; used by the native process list (#14).
 fn shorten_path(path: &str) -> &str {
     // Separators are single-byte ASCII, so `i + 1` is always a char boundary.
     match path.rfind(['\\', '/']) {
@@ -17,7 +57,7 @@ fn shorten_path(path: &str) -> &str {
 /// e.g. `chrome.exe` -> `chrome`.
 ///
 /// Takes ownership so the buffer can be truncated in place without allocating.
-#[allow(dead_code)] // Used by the netstat/tasklist parser (#7).
+#[allow(dead_code)] // Not used yet: vigil shows full image names, as tasklist does.
 fn strip_exe_suffix(mut name: String) -> String {
     // `checked_sub` guards short names; `get` returns `None` on a non-char boundary.
     let has_exe = name

@@ -5,17 +5,17 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 
 /// A running process.
-#[allow(dead_code)] // Built by the netstat/tasklist parser (#7).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Process {
     pub(crate) pid: u32,
     pub(crate) name: String,
     /// `None` when the image path can't be read (e.g. protected system processes).
+    #[allow(dead_code)]
+    // Always `None` from tasklist; filled by the native process list (#14).
     pub(crate) path: Option<PathBuf>,
 }
 
 /// Transport protocol of a connection.
-#[allow(dead_code)] // Built by the netstat/tasklist parser (#7).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Protocol {
     Tcp,
@@ -24,7 +24,7 @@ pub(crate) enum Protocol {
 
 impl fmt::Display for Protocol {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
+        f.pad(match self {
             Protocol::Tcp => "TCP",
             Protocol::Udp => "UDP",
         })
@@ -32,7 +32,6 @@ impl fmt::Display for Protocol {
 }
 
 /// State of a TCP connection (RFC 793 states, as reported by Windows).
-#[allow(dead_code)] // Built by the netstat/tasklist parser (#7).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum TcpState {
     Closed,
@@ -51,7 +50,7 @@ pub(crate) enum TcpState {
 
 impl fmt::Display for TcpState {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
+        f.pad(match self {
             TcpState::Closed => "CLOSED",
             TcpState::Listen => "LISTEN",
             TcpState::SynSent => "SYN_SENT",
@@ -84,7 +83,6 @@ pub(crate) struct Connection {
     pid: u32,
 }
 
-#[allow(dead_code)] // Used by the netstat/tasklist parser and output (#7).
 impl Connection {
     pub(crate) fn tcp(local: SocketAddr, remote: SocketAddr, state: TcpState, pid: u32) -> Self {
         Self {
