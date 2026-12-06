@@ -20,7 +20,7 @@ use crate::output;
 /// which lets the collector be picked at runtime (e.g. from a flag). Two calls
 /// per report make the speed difference irrelevant here; generics are the
 /// usual default until runtime choice is needed.
-pub(crate) fn report<C: Collector>(
+pub fn report<C: Collector>(
     collector: &C,
     out: &mut impl Write,
     warnings: &mut impl Write,
@@ -37,7 +37,7 @@ pub(crate) fn report<C: Collector>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::collect::fake::FakeCollector;
+    use crate::collect::FakeCollector;
 
     /// Runs the report against `collector` and returns (stdout, stderr) as text.
     fn run_report<C: Collector>(collector: &C) -> (String, String) {
@@ -73,11 +73,7 @@ mod tests {
 
     #[test]
     fn empty_collector_writes_only_the_header() {
-        let empty = FakeCollector {
-            connections: Vec::new(),
-            processes: Default::default(),
-        };
-        let (out, _) = run_report(&empty);
+        let (out, _) = run_report(&FakeCollector::empty());
         assert_eq!(out.lines().count(), 1);
     }
 }

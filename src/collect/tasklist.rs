@@ -100,6 +100,21 @@ mod tests {
 \"chrome.exe\",\"1234\",\"Console\",\"1\",\"150,000 K\"\r
 ";
 
+    /// Real `tasklist /fo csv /nh` output, trimmed to common Windows processes.
+    const FIXTURE: &str = include_str!("../../tests/fixtures/tasklist.csv");
+
+    #[test]
+    fn parses_saved_tasklist_output() {
+        let (procs, skipped) = parse(FIXTURE);
+        assert!(skipped.is_empty(), "{skipped:?}");
+        assert_eq!(procs.len(), 10);
+
+        // Several processes can share a name; the PID keeps them apart.
+        let svchosts = procs.values().filter(|p| p.name == "svchost.exe").count();
+        assert_eq!(svchosts, 3);
+        assert_eq!(procs[&0].name, "System Idle Process");
+    }
+
     #[test]
     fn parses_processes_by_pid() {
         let (procs, skipped) = parse(SAMPLE);
