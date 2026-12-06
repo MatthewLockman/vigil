@@ -9,6 +9,11 @@ mod collect;
 mod error;
 mod model;
 pub mod output;
+mod report;
+
+use std::io;
+
+use collect::NetstatCollector;
 
 pub use error::{Result, VigilError};
 
@@ -17,11 +22,9 @@ pub use error::{Result, VigilError};
 /// Output lines that couldn't be parsed are reported on stderr as warnings
 /// and skipped. Fails if `netstat` or `tasklist` can't be run.
 pub fn run() -> Result<()> {
-    let (connections, mut skipped) = collect::connections()?;
-    let (processes, skipped_processes) = collect::processes()?;
-    skipped.extend(skipped_processes);
-
-    output::print_warnings(&skipped);
-    output::print_connections(&connections, &processes);
-    Ok(())
+    report::report(
+        &NetstatCollector,
+        &mut io::stdout().lock(),
+        &mut io::stderr().lock(),
+    )
 }

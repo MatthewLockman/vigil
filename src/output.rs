@@ -1,6 +1,7 @@
 //! Everything vigil prints to the terminal.
 
 use std::collections::HashMap;
+use std::io::{self, Write};
 
 use crate::error::VigilError;
 use crate::model::{Connection, Process};
@@ -31,24 +32,32 @@ Options:
     );
 }
 
-/// Prints each skipped line to stderr, so it doesn't mix with the table on stdout.
-pub(crate) fn print_warnings(warnings: &[VigilError]) {
+/// Writes one `warning:` line per skipped entry. `run()` sends these to
+/// stderr so they don't mix with the table on stdout.
+pub(crate) fn write_warnings(out: &mut impl Write, warnings: &[VigilError]) -> io::Result<()> {
     for warning in warnings {
-        eprintln!("warning: {warning}");
+        writeln!(out, "warning: {warning}")?;
     }
+    Ok(())
 }
 
-/// Prints a header and one line per connection, joined to its process by PID.
-pub(crate) fn print_connections(connections: &[Connection], processes: &HashMap<u32, Process>) {
-    println!(
+/// Writes a header and one row per connection, joined to its process by PID.
+pub(crate) fn write_connections(
+    out: &mut impl Write,
+    connections: &[Connection],
+    processes: &HashMap<u32, Process>,
+) -> io::Result<()> {
+    writeln!(
+        out,
         "{:<5} {:<24} {:<24} {:<12} {:>6}  PROCESS",
         "PROTO", "LOCAL", "REMOTE", "STATE", "PID"
-    );
+    )?;
     for conn in connections {
         // `get` returns `None` for an unknown PID instead of panicking like `processes[&pid]`.
         let process = processes.get(&conn.pid());
-        println!("{}", connection_line(conn, process));
+        writeln!(out, "{}", connection_line(conn, process))?;
     }
+    Ok(())
 }
 
 /// Formats one connection as a table row.
