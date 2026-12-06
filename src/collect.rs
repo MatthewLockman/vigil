@@ -7,33 +7,38 @@ mod netstat;
 mod tasklist;
 
 use std::collections::HashMap;
-use std::io;
 use std::process::Command;
 
+use crate::error::{Result, VigilError};
 use crate::model::{Connection, Process};
 
-/// Runs `netstat -ano` and returns every TCP and UDP entry (IPv4 and IPv6).
-pub(crate) fn connections() -> io::Result<Vec<Connection>> {
+/// Runs `netstat -ano` and returns every TCP and UDP entry (IPv4 and IPv6),
+/// plus a [`VigilError::Parse`] for each entry line that was skipped.
+pub(crate) fn connections() -> Result<(Vec<Connection>, Vec<VigilError>)> {
     let stdout = run_command("netstat", &["-ano"])?;
     Ok(netstat::parse(&stdout))
 }
 
-/// Runs `tasklist /fo csv /nh` and returns the running processes keyed by PID.
-pub(crate) fn processes() -> io::Result<HashMap<u32, Process>> {
+/// Runs `tasklist /fo csv /nh` and returns the running processes keyed by PID,
+/// plus a [`VigilError::Parse`] for each entry line that was skipped.
+pub(crate) fn processes() -> Result<(HashMap<u32, Process>, Vec<VigilError>)> {
     let stdout = run_command("tasklist", &["/fo", "csv", "/nh"])?;
     Ok(tasklist::parse(&stdout))
 }
 
 /// Runs `program` with `args` and returns its stdout as text.
 ///
-/// Fails if the program can't be started or exits with a non-zero status.
-fn run_command(program: &str, args: &[&str]) -> io::Result<String> {
+/// Fails with [`VigilError::Io`] if the program can't be started, or
+/// [`VigilError::Command`] if it exits with a failure status.
+fn run_command(program: &'static str, args: &[&str]) -> Result<String> {
+    // `?` converts an `io::Error` into `VigilError::Io` through `From`.
     let output = Command::new(program).args(args).output()?;
     if !output.status.success() {
-        return Err(io::Error::other(format!(
-            "`{program}` exited with {}",
-            output.status
-        )));
+        return Err(VigilError::Command {
+            program,
+            status: output.status,
+            stderr: String::from_utf8_lossy(&output.stderr).trim().to_string(),
+        });
     }
     // Windows tools print in the console code page, not UTF-8. Lossy decoding
     // turns any non-UTF-8 bytes into U+FFFD instead of failing the whole run.

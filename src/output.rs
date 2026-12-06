@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 
+use crate::error::VigilError;
 use crate::model::{Connection, Process};
 
 /// The version from Cargo.toml, baked in at compile time.
@@ -28,6 +29,13 @@ Options:
 -h, --help       Print this help
 -V, --version    Print the version"
     );
+}
+
+/// Prints each skipped line to stderr, so it doesn't mix with the table on stdout.
+pub(crate) fn print_warnings(warnings: &[VigilError]) {
+    for warning in warnings {
+        eprintln!("warning: {warning}");
+    }
 }
 
 /// Prints a header and one line per connection, joined to its process by PID.
@@ -98,7 +106,7 @@ mod tests {
 
     #[test]
     fn udp_line_has_wildcard_remote_and_no_state() {
-        let conn = Connection::udp("0.0.0.0:123".parse().unwrap(), 1234);
+        let conn = Connection::udp("0.0.0.0:123".parse().unwrap(), None, 1234);
         let line = connection_line(&conn, Some(&chrome()));
         assert_eq!(
             line,
@@ -108,7 +116,7 @@ mod tests {
 
     #[test]
     fn unknown_pid_is_labelled_not_panicked_on() {
-        let conn = Connection::udp("0.0.0.0:123".parse().unwrap(), 99999);
+        let conn = Connection::udp("0.0.0.0:123".parse().unwrap(), None, 99999);
         let processes = HashMap::from([(1234, chrome())]);
 
         let line = connection_line(&conn, processes.get(&conn.pid()));

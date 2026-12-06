@@ -69,14 +69,16 @@ impl fmt::Display for TcpState {
 
 /// A network connection or listening socket owned by a process.
 ///
-/// UDP is connectionless, so a UDP entry has no `remote` and no `state`.
+/// UDP is connectionless, so a UDP entry has no `state`, and has a `remote`
+/// only if the socket is connected (e.g. QUIC). A TCP entry always has both.
 /// The fields are private to this module, so the only way to build one is
-/// [`Connection::tcp`] or [`Connection::udp`], and that rule always holds.
+/// [`Connection::tcp`] or [`Connection::udp`], and those rules always hold.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Connection {
     protocol: Protocol,
     local: SocketAddr,
-    /// `None` for UDP. A listening TCP socket's remote is `0.0.0.0:0`, as Windows reports it.
+    /// Always `Some` for TCP; a listening socket's remote is `0.0.0.0:0`, as
+    /// Windows reports it. `None` for an unconnected UDP socket.
     remote: Option<SocketAddr>,
     /// `None` for UDP.
     state: Option<TcpState>,
@@ -94,11 +96,11 @@ impl Connection {
         }
     }
 
-    pub(crate) fn udp(local: SocketAddr, pid: u32) -> Self {
+    pub(crate) fn udp(local: SocketAddr, remote: Option<SocketAddr>, pid: u32) -> Self {
         Self {
             protocol: Protocol::Udp,
             local,
-            remote: None,
+            remote,
             state: None,
             pid,
         }
@@ -157,13 +159,18 @@ mod tests {
     }
 
     #[test]
-    fn udp_connection_has_no_remote_or_state() {
+    fn udp_connection_has_no_state() {
         let local: SocketAddr = "0.0.0.0:53".parse().unwrap();
-        let conn = Connection::udp(local, 4);
+        let conn = Connection::udp(local, None, 4);
 
         assert_eq!(conn.protocol(), Protocol::Udp);
         assert_eq!(conn.remote(), None);
         assert_eq!(conn.state(), None);
+
+        let remote: SocketAddr = "142.250.80.46:443".parse().unwrap();
+        let quic = Connection::udp(local, Some(remote), 4);
+        assert_eq!(quic.remote(), Some(remote));
+        assert_eq!(quic.state(), None);
     }
 
     #[test]
