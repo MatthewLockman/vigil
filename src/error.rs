@@ -29,6 +29,8 @@ pub enum VigilError {
         /// The offending line, trimmed.
         line: String,
     },
+    /// The command line was invalid, e.g. an unknown flag or a bad value.
+    Usage(String),
 }
 
 impl VigilError {
@@ -62,6 +64,7 @@ impl fmt::Display for VigilError {
                 reason,
                 line,
             } => write!(f, "skipped {program} line ({reason}): {line}"),
+            VigilError::Usage(message) => f.write_str(message),
         }
     }
 }
@@ -70,7 +73,7 @@ impl Error for VigilError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
             VigilError::Io(err) => Some(err),
-            VigilError::Command { .. } | VigilError::Parse { .. } => None,
+            VigilError::Command { .. } | VigilError::Parse { .. } | VigilError::Usage(_) => None,
         }
     }
 }
