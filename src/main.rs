@@ -1,26 +1,20 @@
-//! vigil command-line entry point: parses arguments and calls into the library.
+//! vigil command-line entry point: builds a `Config` from the arguments and
+//! runs it.
 
 use std::env;
 use std::process;
 
-use vigil::output;
+use vigil::Config;
 
 fn main() {
-    let args: Vec<String> = env::args().collect();
+    let config = Config::build(env::args()).unwrap_or_else(|err| {
+        eprintln!("error: {err}");
+        eprintln!("Run `vigil --help` for usage.");
+        process::exit(1);
+    });
 
-    match args.get(1).map(String::as_str) {
-        None => {
-            if let Err(err) = vigil::run() {
-                eprintln!("error: {err}");
-                process::exit(1);
-            }
-        }
-        Some("--version" | "-V") => output::print_version(),
-        Some("--help" | "-h") => output::print_help(),
-        Some(other) => {
-            eprintln!("error: unknown argument '{other}'");
-            eprintln!("Run `vigil --help` for usage.");
-            process::exit(1);
-        }
+    if let Err(err) = vigil::run(config) {
+        eprintln!("error: {err}");
+        process::exit(1);
     }
 }
