@@ -1,6 +1,9 @@
 //! vigil: shows which processes on this machine are talking to the network.
 
 use std::env;
+use std::fmt;
+use std::net::SocketAddr;
+use std::path::PathBuf;
 use std::process;
 
 /// The version from Cargo.toml, baked in at compile time.
@@ -86,9 +89,170 @@ fn strip_exe_suffix(mut name: String) -> String {
     name
 }
 
+/// A running process.
+#[allow(dead_code)] // Built by the netstat/tasklist parser (#7).
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Process {
+    pid: u32,
+    name: String,
+    /// `None` when the image path can't be read (e.g. protected system processes).
+    path: Option<PathBuf>,
+}
+
+/// Transport protocol of a connection.
+#[allow(dead_code)] // Built by the netstat/tasklist parser (#7).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Protocol {
+    Tcp,
+    Udp,
+}
+
+impl fmt::Display for Protocol {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Protocol::Tcp => "TCP",
+            Protocol::Udp => "UDP",
+        })
+    }
+}
+
+/// State of a TCP connection (RFC 793 states, as reported by Windows).
+#[allow(dead_code)] // Built by the netstat/tasklist parser (#7).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TcpState {
+    Closed,
+    Listen,
+    SynSent,
+    SynReceived,
+    Established,
+    FinWait1,
+    FinWait2,
+    CloseWait,
+    Closing,
+    LastAck,
+    TimeWait,
+    DeleteTcb,
+}
+
+impl fmt::Display for TcpState {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            TcpState::Closed => "CLOSED",
+            TcpState::Listen => "LISTEN",
+            TcpState::SynSent => "SYN_SENT",
+            TcpState::SynReceived => "SYN_RECEIVED",
+            TcpState::Established => "ESTABLISHED",
+            TcpState::FinWait1 => "FIN_WAIT_1",
+            TcpState::FinWait2 => "FIN_WAIT_2",
+            TcpState::CloseWait => "CLOSE_WAIT",
+            TcpState::Closing => "CLOSING",
+            TcpState::LastAck => "LAST_ACK",
+            TcpState::TimeWait => "TIME_WAIT",
+            TcpState::DeleteTcb => "DELETE_TCB",
+        })
+    }
+}
+
+/// A network connection or listening socket owned by a process.
+///
+/// UDP is connectionless, so a UDP entry has no `remote` and no `state`.
+/// Build values with [`Connection::tcp`] and [`Connection::udp`] so that
+/// rule always holds.
+#[allow(dead_code)] // Built by the netstat/tasklist parser (#7).
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Connection {
+    protocol: Protocol,
+    local: SocketAddr,
+    /// `None` for UDP. A listening TCP socket's remote is `0.0.0.0:0`, as Windows reports it.
+    remote: Option<SocketAddr>,
+    /// `None` for UDP.
+    state: Option<TcpState>,
+    pid: u32,
+}
+
+#[allow(dead_code)] // Used by the netstat/tasklist parser (#7).
+impl Connection {
+    fn tcp(local: SocketAddr, remote: SocketAddr, state: TcpState, pid: u32) -> Self {
+        Self {
+            protocol: Protocol::Tcp,
+            local,
+            remote: Some(remote),
+            state: Some(state),
+            pid,
+        }
+    }
+
+    fn udp(local: SocketAddr, pid: u32) -> Self {
+        Self {
+            protocol: Protocol::Udp,
+            local,
+            remote: None,
+            state: None,
+            pid,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn protocol_display() {
+        assert_eq!(Protocol::Tcp.to_string(), "TCP");
+        assert_eq!(Protocol::Udp.to_string(), "UDP");
+    }
+
+    #[test]
+    fn tcp_state_display() {
+        assert_eq!(TcpState::Listen.to_string(), "LISTEN");
+        assert_eq!(TcpState::Established.to_string(), "ESTABLISHED");
+        assert_eq!(TcpState::TimeWait.to_string(), "TIME_WAIT");
+        assert_eq!(TcpState::CloseWait.to_string(), "CLOSE_WAIT");
+    }
+
+    #[test]
+    fn tcp_connection_has_remote_and_state() {
+        let local: SocketAddr = "127.0.0.1:50000".parse().unwrap();
+        let remote: SocketAddr = "[2606:4700::1111]:443".parse().unwrap();
+        let conn = Connection::tcp(local, remote, TcpState::Established, 1234);
+
+        assert_eq!(conn.protocol, Protocol::Tcp);
+        assert_eq!(conn.local, local);
+        assert_eq!(conn.remote, Some(remote));
+        assert_eq!(conn.state, Some(TcpState::Established));
+        assert_eq!(conn.pid, 1234);
+    }
+
+    #[test]
+    fn udp_connection_has_no_remote_or_state() {
+        let local: SocketAddr = "0.0.0.0:53".parse().unwrap();
+        let conn = Connection::udp(local, 4);
+
+        assert_eq!(conn.protocol, Protocol::Udp);
+        assert_eq!(conn.remote, None);
+        assert_eq!(conn.state, None);
+    }
+
+    #[test]
+    fn process_path_is_optional() {
+        let system = Process {
+            pid: 4,
+            name: String::from("System"),
+            path: None,
+        };
+        let chrome = Process {
+            pid: 1234,
+            name: String::from("chrome.exe"),
+            path: Some(PathBuf::from(r"C:\Program Files\Google\Chrome\chrome.exe")),
+        };
+
+        assert!(system.path.is_none());
+        assert_eq!(
+            chrome.path.as_deref().and_then(|p| p.file_name()),
+            Some("chrome.exe".as_ref())
+        );
+    }
 
     #[test]
     fn shorten_path_windows() {
