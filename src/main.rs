@@ -42,31 +42,23 @@ Options:
     );
 }
 
-/// Returns the file name at the end of a Windows or Unix path.
+/// Returns the file name at the end of a Windows or Unix path,
+/// e.g. `C:\Windows\System32\svchost.exe` -> `svchost.exe`.
 ///
-/// `C:\Windows\System32\svchost.exe` becomes `svchost.exe`.
-///
-/// Borrows: we only need to read the path, and the result is a slice that
-/// points into the caller's string, so no new memory is allocated. Because the
-/// returned `&str` borrows from `path`, the compiler won't let it outlive the
-/// string it came from.
-#[allow(dead_code)] // Used once the netstat/tasklist parser lands (#7).
+/// Borrows `path` and returns a slice of it, so nothing is allocated.
+#[allow(dead_code)] // Used by the netstat/tasklist parser (#7).
 fn shorten_path(path: &str) -> &str {
-    // Both separators are one byte (ASCII), so `i + 1` is always a valid
-    // char boundary and the slice can't panic.
+    // Separators are single-byte ASCII, so `i + 1` is always a char boundary.
     match path.rfind(['\\', '/']) {
         Some(i) => &path[i + 1..],
         None => path,
     }
 }
 
-/// Formats an IP address and port as `ip:port`, putting IPv6 addresses in
-/// brackets (`[::1]:443`) so the port's colon isn't confused with the address.
+/// Formats an endpoint as `ip:port`, bracketing IPv6 addresses (`[::1]:443`).
 ///
-/// Borrows `ip` because we only read it. `port` is a `u16`, which is `Copy`,
-/// so passing it by value just copies two bytes. Returns an owned `String`
-/// because the result is new text that didn't exist in either input.
-#[allow(dead_code)] // Used once the netstat/tasklist parser lands (#7).
+/// Borrows `ip` (read-only); returns a new `String` since the text is new.
+#[allow(dead_code)] // Used by the netstat/tasklist parser (#7).
 fn format_endpoint(ip: &str, port: u16) -> String {
     if ip.contains(':') {
         format!("[{ip}]:{port}")
@@ -75,20 +67,13 @@ fn format_endpoint(ip: &str, port: u16) -> String {
     }
 }
 
-/// Removes a trailing `.exe` (any case) from a process name:
-/// `chrome.exe` becomes `chrome`.
+/// Removes a trailing `.exe` (any case) from a process name,
+/// e.g. `chrome.exe` -> `chrome`.
 ///
-/// Takes ownership on purpose: the caller hands over a `String` it no longer
-/// needs (for example, a name it just parsed out of `tasklist`), and we
-/// shorten that same buffer in place with `truncate`. Then we hand it back.
-/// Borrowing (`&str`) would force us to allocate a new `String` for the result.
-/// Borrowing mutably (`&mut String`) would work too, but taking and returning
-/// ownership lets callers chain it: `let name = strip_exe_suffix(raw);`.
-#[allow(dead_code)] // Used once the netstat/tasklist parser lands (#7).
+/// Takes ownership so the buffer can be truncated in place without allocating.
+#[allow(dead_code)] // Used by the netstat/tasklist parser (#7).
 fn strip_exe_suffix(mut name: String) -> String {
-    // `checked_sub` avoids underflow on names shorter than 4 bytes, and `get`
-    // returns `None` instead of panicking if the cut lands inside a multi-byte
-    // character.
+    // `checked_sub` guards short names; `get` returns `None` on a non-char boundary.
     let has_exe = name
         .len()
         .checked_sub(4)
@@ -132,7 +117,7 @@ mod tests {
     fn shorten_path_returns_slice_of_input() {
         let path = String::from(r"C:\tools\vigil.exe");
         let name = shorten_path(&path);
-        // Same bytes in memory: proof that nothing was copied.
+        // `name` points into `path`'s buffer, so nothing was copied.
         let offset = name.as_ptr() as usize - path.as_ptr() as usize;
         assert_eq!(&path[offset..], name);
     }
