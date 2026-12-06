@@ -38,6 +38,38 @@ pub(super) fn parse(output: &str) -> (HashMap<u32, Process>, Vec<VigilError>) {
 /// Returns `Ok(None)` for lines that aren't CSV entries, and an error for
 /// CSV lines that are malformed.
 fn parse_line(line: &str) -> Result<Option<Process>> {
+    let Some(record) = split_record(line)? else {
+        return Ok(None);
+    };
+    let pid = record
+        .pid
+        .parse()
+        .map_err(|_| VigilError::parse(PROGRAM, "invalid PID", line))?;
+
+    Ok(Some(Process {
+        pid,
+        // The only copy: `record.name` borrows from `line`, but `Process` must own its name.
+        name: record.name.to_string(),
+        // tasklist doesn't report image paths; the native process list will (#14).
+        path: None,
+    }))
+}
+
+/// The fields of one tasklist entry that vigil uses, as unparsed text.
+///
+/// Both fields are slices of the original line, so the struct needs the
+/// lifetime `'a`: it says a `Record` can't outlive the line it points into.
+#[derive(Debug, PartialEq)]
+struct Record<'a> {
+    name: &'a str,
+    pid: &'a str,
+}
+
+/// Splits a CSV line into a [`Record`] without copying any text.
+///
+/// The explicit `'a` ties the output to `line`: the returned `Record<'a>`
+/// borrows from `line` and is valid only as long as `line` is.
+fn split_record<'a>(line: &'a str) -> Result<Option<Record<'a>>> {
     // Every entry starts with a quoted image name; anything else isn't one.
     let Some(rest) = line.trim().strip_prefix('"') else {
         return Ok(None);
@@ -53,16 +85,9 @@ fn parse_line(line: &str) -> Result<Option<Process>> {
     let name = fields.next().unwrap_or_default();
     let pid = fields
         .next()
-        .ok_or_else(|| VigilError::parse(PROGRAM, "missing PID", line))?
-        .parse()
-        .map_err(|_| VigilError::parse(PROGRAM, "invalid PID", line))?;
+        .ok_or_else(|| VigilError::parse(PROGRAM, "missing PID", line))?;
 
-    Ok(Some(Process {
-        pid,
-        name: name.to_string(),
-        // tasklist doesn't report image paths; the native process list will (#14).
-        path: None,
-    }))
+    Ok(Some(Record { name, pid }))
 }
 
 #[cfg(test)]
@@ -94,6 +119,24 @@ mod tests {
         ] {
             assert!(parse_line(line).unwrap().is_none(), "{line:?}");
         }
+    }
+
+    #[test]
+    fn split_record_borrows_from_the_line() {
+        let line = String::from("\"chrome.exe\",\"1234\",\"Console\",\"1\",\"150,000 K\"");
+        let record = split_record(&line).unwrap().unwrap();
+        assert_eq!(
+            record,
+            Record {
+                name: "chrome.exe",
+                pid: "1234"
+            }
+        );
+
+        // `record.name` points into `line`'s buffer: nothing was copied.
+        let start = line.as_ptr() as usize;
+        let name = record.name.as_ptr() as usize;
+        assert!(name > start && name < start + line.len());
     }
 
     /// Asserts that `line` is rejected with `expected` as the reason.

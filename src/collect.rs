@@ -1,8 +1,11 @@
 //! Gathering processes and connections from the system.
 //!
-//! For now this runs `netstat` and `tasklist` and parses their text output.
-//! Each command's parser lives in its own submodule.
+//! [`Collector`] is the interface the report uses. [`NetstatCollector`]
+//! implements it by running `netstat` and `tasklist`; each command's parser
+//! lives in its own submodule. Tests use `fake::FakeCollector` instead.
 
+#[cfg(test)]
+pub(crate) mod fake;
 mod netstat;
 mod tasklist;
 
@@ -12,18 +15,33 @@ use std::process::Command;
 use crate::error::{Result, VigilError};
 use crate::model::{Connection, Process};
 
-/// Runs `netstat -ano` and returns every TCP and UDP entry (IPv4 and IPv6),
-/// plus a [`VigilError::Parse`] for each entry line that was skipped.
-pub(crate) fn connections() -> Result<(Vec<Connection>, Vec<VigilError>)> {
-    let stdout = run_command("netstat", &["-ano"])?;
-    Ok(netstat::parse(&stdout))
+/// A source of connections and processes.
+///
+/// Each method returns what it collected plus a [`VigilError::Parse`] for
+/// every entry it had to skip; a fatal problem (e.g. a command that won't
+/// run) is an `Err`.
+pub(crate) trait Collector {
+    /// Every TCP and UDP connection or listening socket (IPv4 and IPv6).
+    fn connections(&self) -> Result<(Vec<Connection>, Vec<VigilError>)>;
+
+    /// The running processes, keyed by PID.
+    fn processes(&self) -> Result<(HashMap<u32, Process>, Vec<VigilError>)>;
 }
 
-/// Runs `tasklist /fo csv /nh` and returns the running processes keyed by PID,
-/// plus a [`VigilError::Parse`] for each entry line that was skipped.
-pub(crate) fn processes() -> Result<(HashMap<u32, Process>, Vec<VigilError>)> {
-    let stdout = run_command("tasklist", &["/fo", "csv", "/nh"])?;
-    Ok(tasklist::parse(&stdout))
+/// Collects by running `netstat -ano` and `tasklist /fo csv /nh` and parsing
+/// their text output. The native Windows collector replaces it (#17).
+pub(crate) struct NetstatCollector;
+
+impl Collector for NetstatCollector {
+    fn connections(&self) -> Result<(Vec<Connection>, Vec<VigilError>)> {
+        let stdout = run_command("netstat", &["-ano"])?;
+        Ok(netstat::parse(&stdout))
+    }
+
+    fn processes(&self) -> Result<(HashMap<u32, Process>, Vec<VigilError>)> {
+        let stdout = run_command("tasklist", &["/fo", "csv", "/nh"])?;
+        Ok(tasklist::parse(&stdout))
+    }
 }
 
 /// Runs `program` with `args` and returns its stdout as text.
