@@ -7,36 +7,62 @@
 
 use std::collections::HashMap;
 
+use crate::error::{Result, VigilError};
 use crate::model::Process;
+
+const PROGRAM: &str = "tasklist";
 
 /// Parses the full output of `tasklist /fo csv /nh` into processes keyed by PID.
 ///
-/// Lines that don't parse are skipped; reporting them comes with proper
-/// error handling (#8).
-pub(super) fn parse(output: &str) -> HashMap<u32, Process> {
-    output
-        .lines()
-        .filter_map(parse_line)
-        .map(|process| (process.pid, process))
-        .collect()
+/// Lines that aren't CSV entries (blank lines, `INFO:` messages) are skipped
+/// on purpose. A CSV line that doesn't parse is skipped too, and returned as
+/// a [`VigilError::Parse`] so the caller can report it.
+pub(super) fn parse(output: &str) -> (HashMap<u32, Process>, Vec<VigilError>) {
+    let mut processes = HashMap::new();
+    let mut skipped = Vec::new();
+
+    for line in output.lines() {
+        match parse_line(line) {
+            Ok(Some(process)) => {
+                processes.insert(process.pid, process);
+            }
+            Ok(None) => {}
+            Err(err) => skipped.push(err),
+        }
+    }
+    (processes, skipped)
 }
 
-/// Parses one CSV line, or returns `None` if it isn't a valid process entry.
-fn parse_line(line: &str) -> Option<Process> {
-    // Every field is quoted, and memory usage contains commas ("20,528 K"),
-    // so split on the `","` between fields rather than on every comma.
-    let inner = line.trim().strip_prefix('"')?.strip_suffix('"')?;
+/// Parses one line.
+///
+/// Returns `Ok(None)` for lines that aren't CSV entries, and an error for
+/// CSV lines that are malformed.
+fn parse_line(line: &str) -> Result<Option<Process>> {
+    // Every entry starts with a quoted image name; anything else isn't one.
+    let Some(rest) = line.trim().strip_prefix('"') else {
+        return Ok(None);
+    };
+    let inner = rest
+        .strip_suffix('"')
+        .ok_or_else(|| VigilError::parse(PROGRAM, "missing closing quote", line))?;
+
+    // Memory usage contains commas ("20,528 K"), so split on the `","`
+    // between fields rather than on every comma.
     let mut fields = inner.split("\",\"");
+    // `split` always yields at least one item, so the name is always there.
+    let name = fields.next().unwrap_or_default();
+    let pid = fields
+        .next()
+        .ok_or_else(|| VigilError::parse(PROGRAM, "missing PID", line))?
+        .parse()
+        .map_err(|_| VigilError::parse(PROGRAM, "invalid PID", line))?;
 
-    let name = fields.next()?;
-    let pid = fields.next()?.parse().ok()?;
-
-    Some(Process {
+    Ok(Some(Process {
         pid,
         name: name.to_string(),
         // tasklist doesn't report image paths; the native process list will (#14).
         path: None,
-    })
+    }))
 }
 
 #[cfg(test)]
@@ -51,7 +77,8 @@ mod tests {
 
     #[test]
     fn parses_processes_by_pid() {
-        let procs = parse(SAMPLE);
+        let (procs, skipped) = parse(SAMPLE);
+        assert!(skipped.is_empty());
         assert_eq!(procs.len(), 3);
         assert_eq!(procs[&0].name, "System Idle Process");
         assert_eq!(procs[&4].name, "System");
@@ -60,12 +87,30 @@ mod tests {
     }
 
     #[test]
-    fn skips_malformed_lines() {
-        assert!(parse_line("").is_none());
-        assert!(
-            parse_line("INFO: No tasks are running which match the specified criteria.").is_none()
+    fn non_entry_lines_are_ignored() {
+        for line in [
+            "",
+            "INFO: No tasks are running which match the specified criteria.",
+        ] {
+            assert!(parse_line(line).unwrap().is_none(), "{line:?}");
+        }
+    }
+
+    /// Asserts that `line` is rejected with `expected` as the reason.
+    fn assert_rejected(line: &str, expected: &str) {
+        match parse_line(line) {
+            Err(VigilError::Parse { reason, .. }) => assert_eq!(reason, expected, "{line:?}"),
+            other => panic!("expected a parse error for {line:?}, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn malformed_entries_are_reported() {
+        assert_rejected(
+            "\"chrome.exe\",\"not-a-pid\",\"Console\",\"1\",\"1 K\"",
+            "invalid PID",
         );
-        assert!(parse_line("\"chrome.exe\",\"not-a-pid\",\"Console\",\"1\",\"1 K\"").is_none());
-        assert!(parse_line("\"chrome.exe\"").is_none());
+        assert_rejected("\"chrome.exe\"", "missing PID");
+        assert_rejected("\"chrome.exe\",\"1234", "missing closing quote");
     }
 }
